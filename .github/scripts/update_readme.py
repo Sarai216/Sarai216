@@ -1,3 +1,4 @@
+import hashlib
 import json
 import os
 import re
@@ -16,7 +17,6 @@ SVG_FILE = "monkeytype-stats.svg"
 SECTIONS = [
     ("time", "time", [("15", "15s"), ("30", "30s"), ("60", "60s"), ("120", "120s")]),
     ("words", "words", [("10", "10"), ("25", "25"), ("50", "50"), ("100", "100")]),
-    ("quote", "quote", [(None, "best")]),
 ]
 
 
@@ -62,6 +62,16 @@ def best_for(key, mode, mode2=None):
     if not entries:
         return None
     return max(entries, key=lambda e: e.get("wpm", 0))
+
+
+def best_quote(key):
+    # personalBests does not cover quotes, so search the recent results instead.
+    results = get("/results", key, limit=1000)
+    quotes = [r for r in results if r.get("mode") == "quote"]
+    if not quotes:
+        print(f"No quote tests in the last {len(results)} results")
+        return None
+    return max(quotes, key=lambda r: r.get("wpm", 0))
 
 
 def make_svg(sections, stats):
@@ -135,13 +145,17 @@ def main():
             time.sleep(0.5)
         sections.append((title, cols))
 
+    sections.append(("quote", [("best", best_quote(key))]))
+
     stats = get("/users/stats", key)
 
+    svg = make_svg(sections, stats)
     with open(SVG_FILE, "w", encoding="utf-8") as f:
-        f.write(make_svg(sections, stats))
+        f.write(svg)
 
-    # ?v=... makes GitHub load the newest image instead of an old saved copy
-    block = f'<p align="center"><img src="{SVG_FILE}?v={int(time.time())}" alt="Monkeytype stats" /></p>'
+    # ?v=... changes only when the image changes, so there are no empty commits
+    version = hashlib.sha256(svg.encode()).hexdigest()[:10]
+    block = f'<p align="center"><img src="{SVG_FILE}?v={version}" alt="Monkeytype stats" /></p>'
     update_readme("README.md", block)
 
 
